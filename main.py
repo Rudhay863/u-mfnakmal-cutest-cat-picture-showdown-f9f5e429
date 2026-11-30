@@ -27,12 +27,25 @@ def png_dimensions(path):
     """Return (width, height) of a PNG file, raising ValueError if invalid."""
     with open(path, "rb") as f:
         header = f.read(33)
+        f.seek(-12, os.SEEK_END)
+        trailer = f.read(12)
     if len(header) < 33 or header[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError("not a PNG file")
     if header[12:16] != b"IHDR":
         raise ValueError("missing IHDR chunk")
+    if trailer != b"\x00\x00\x00\x00IEND\xaeB`\x82":
+        raise ValueError("missing IEND chunk: truncated PNG")
     width, height = struct.unpack(">II", header[16:24])
     return width, height
+
+
+def sha256_file(path):
+    """Return the hex sha256 digest of a file."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def main():
@@ -56,10 +69,14 @@ def main():
     os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
     shutil.copyfile(SOURCE, OUTPUT)
 
-    with open(OUTPUT, "rb") as f:
-        digest = hashlib.sha256(f.read()).hexdigest()
+    source_digest = sha256_file(SOURCE)
+    output_digest = sha256_file(OUTPUT)
+    if output_digest != source_digest:
+        print("copy mismatch: output sha256 %s != source %s"
+              % (output_digest, source_digest), file=sys.stderr)
+        return 1
     print("wrote %s (%dx%d, %d bytes, sha256 %s)"
-          % (OUTPUT, width, height, size, digest))
+          % (OUTPUT, width, height, size, output_digest))
     return 0
 
 
